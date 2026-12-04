@@ -1,119 +1,133 @@
-var image = ee.ImageCollection("LANDSAT/LC08/C02/T1")
-.filterDate('2013-09-01', '2014-10-01')
-.filterBounds(roi)
-.sort('CLOUD_COVER')
-.first();
-
-// 2. Define the visialization parameter for the Landsat 8 image
-var visPaaramsTrue = {bands: ['B4', 'B3', 'B2'], min: 0.0, max: 30000.0, gamma:1.4};
-Map.addLayer(image, visPaaramsTrue, 'Landsat 2013');
-Map.addLayer(image.clip(roi), visPaaramsTrue, 'Landsat Bulehora');
-Map.centerObject(roi, 10);
-
-
-// 3. Export to Drive
-Export.image.toDrive({
-  image: image.int16(),
-  description: 'Landsat2013bulehora0607',
-  scale: 30,
-  region: roi,
-  maxPixels: 1e13
-}); 
-///SENTINEL
-
-var image = ee.ImageCollection("LANDSAT/LE07/C02/T1")
-.filterDate('2008-01-01', '2008-02-01')
-.filterBounds(roi)
-.sort('CLOUD_COVER')
-.first();
-
-// 2. Define the visialization parameter for the Landsat 8 image
-var visPaaramsTrue = {bands: ['B3', 'B2', 'B1']};
-//Map.addLayer(image, visPaaramsTrue, 'Landsat 2013');
-Map.addLayer(image.clip(roi), visPaaramsTrue, 'Landsat7 Bulehora');
-Map.centerObject(roi, 12);
-
-
-// 3. Export to Drive
-Export.image.toDrive({
-  image: image.int16(),
-  description: 'Landsat72008bulehora0102',
-  scale: 30,
-  region: roi,
-  maxPixels: 1e13
-}); 
-
-///EXPORT IMAGES
-
-var pdsiData = ee.ImageCollection("IDAHO_EPSCOR/TERRACLIMATE");
-/***** End of imports. If edited, may not auto-convert in the playground. *****/
-// Plot a time series of a band's value in regions of Somali.
-
-var COLOR = {
-  CLR: 'ff0000'
+// Paste this entire file into the Earth Engine Code Editor.
+// Dates must be month starts; endDate is exclusive. Exports are opt-in.
+var config = {
+  startDate: '2018-01-01',
+  endDate: '2019-01-01',
+  scale: 4638.3,
+  createExports: false,
+  exportFolder: 'GEE_exports'
 };
 
-var amaro = ee.Feature(    // Amaro.
-    ee.Geometry.Rectangle(37.63, 5.91, 37.95, 5.70),
-    {label: 'Amaro'});
-var derashe = ee.Feature(  // Derashe
-    ee.Geometry.Rectangle(37.15, 5.67, 37.37, 5.52),
-    {label: 'Derashe'});
-var southari = ee.Feature(  // South Ari
-    ee.Geometry.Rectangle(36.52, 5.96, 36.66, 5.86),
-    {label: 'South Ari'});
-var kochere = ee.Feature(  // Gedeo Kochere
-    ee.Geometry.Rectangle(38.19, 6.05, 38.29, 6.00),
-    {label: 'Kochere'});
-var yirgachefe = ee.Feature(  // Gedeo Yirgachefe
-    ee.Geometry.Rectangle(38.16, 6.22, 38.28, 6.12),
-    {label: 'Yirgachefe'});
-var kena = ee.Feature(    // Konso Kena
-    ee.Geometry.Rectangle(37.31, 5.39, 37.52, 5.24),
-    {label: 'Kena'});
-var alle = ee.Feature(  // Alle Alle Special
-    ee.Geometry.Rectangle(37.17, 5.51, 37.30, 5.44),
-    {label: 'Alle'});
-var bolososore = ee.Feature(  // Wolaita Boloso Sore
-    ee.Geometry.Rectangle(37.57, 7.10, 37.77, 6.96),
-    {label: 'Boloso Sore'});
-var silti = ee.Feature(  // Silti
-    ee.Geometry.Rectangle(38.02, 7.98, 38.48, 7.61),
-    {label: 'Silti'});
-var malie = ee.Feature(  // South Omo Malie
-    ee.Geometry.Rectangle(36.78, 5.79, 36.85, 5.72),
-    {label: 'Malie'});
-    
-var woreda = new ee.FeatureCollection([amaro, derashe, southari, kochere, yirgachefe, kena, alle, bolososore, silti, malie]);
+// Original approximate study boxes, NOT official district boundaries.
+// Coordinates: west, south, east, north (degrees).
+var studyAreas = [
+  {label: 'Amaro', bounds: [37.63, 5.70, 37.95, 5.91]},
+  {label: 'Derashe', bounds: [37.15, 5.52, 37.37, 5.67]},
+  {label: 'South Ari', bounds: [36.52, 5.86, 36.66, 5.96]},
+  {label: 'Kochere', bounds: [38.19, 6.00, 38.29, 6.05]},
+  {label: 'Yirgachefe', bounds: [38.16, 6.12, 38.28, 6.22]},
+  {label: 'Kena', bounds: [37.31, 5.24, 37.52, 5.39]},
+  {label: 'Alle', bounds: [37.17, 5.44, 37.30, 5.51]},
+  {label: 'Boloso Sore', bounds: [37.57, 6.96, 37.77, 7.10]},
+  {label: 'Silti', bounds: [38.02, 7.61, 38.48, 7.98]},
+  {label: 'Malie', bounds: [36.78, 5.72, 36.85, 5.79]}
+];
 
-// Get pdsi data for 40 years.
-var startDate = '1983-06-01';
-var endDate = '2023-06-30';
+function monthIndex(date) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(date)) {
+    throw new Error('Dates must be month starts: YYYY-MM-01.');
+  }
+  return Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+}
 
-// Define a list of places (features) to iterate over
-var places = woreda.toList(woreda.size());
+function validateInputs(settings, areas) {
+  var months = monthIndex(settings.endDate) - monthIndex(settings.startDate);
+  if (months <= 0) throw new Error('endDate must be after startDate.');
+  if (typeof settings.scale !== 'number' || !isFinite(settings.scale) || settings.scale < 4638.3) {
+    throw new Error('scale must be at least 4638.3 meters.');
+  }
+  if (typeof settings.createExports !== 'boolean' || !settings.exportFolder) {
+    throw new Error('Specify createExports and an exportFolder.');
+  }
+  if (!areas.length) throw new Error('At least one study area is required.');
+  var labels = [];
+  areas.forEach(function(area) {
+    var b = area.bounds;
+    if (!/^[A-Za-z0-9 _-]+$/.test(area.label) || labels.indexOf(area.label) !== -1) {
+      throw new Error('Study area labels must be unique and use letters, numbers, spaces, _ or -.');
+    }
+    labels.push(area.label);
+    if (!b || b.length !== 4 || !b.every(function(n) {
+      return typeof n === 'number' && isFinite(n);
+    }) || b[0] < -180 || b[2] > 180 || b[1] < -90 || b[3] > 90 ||
+        b[0] >= b[2] || b[1] >= b[3]) {
+      throw new Error('Bounds must be ordered [west, south, east, north].');
+    }
+  });
+  return months;
+}
 
-// Export images for each place
-places.evaluate(function(placesList) {
-  placesList.forEach(function(place) {
-    var placeGeom = ee.Feature(place).geometry();
-    var placeLabel = ee.Feature(place).get('label').getInfo();
-  
-    var filteredData = pdsiData.filterBounds(placeGeom)
-      .filterDate(startDate, endDate)
-      .select('pdsi');
-  
-    var image = filteredData.mean();
-  
-    var exportParams = {
-      image: image,
-      description: 'PDSI_' + 'SNNPR_'+ placeLabel,
-      folder: 'GEE_exports',  // Specify the folder in your Google Drive where the images will be saved
-      scale: 200,  // Adjust the scale as needed
-      region: placeGeom
-    };
-  
-    // Export the image to Google Drive
-    Export.image.toDrive(exportParams);
+var expectedMonths = validateInputs(config, studyAreas);
+var regions = ee.FeatureCollection(studyAreas.map(function(area) {
+  return ee.Feature(ee.Geometry.Rectangle(area.bounds), {label: area.label});
+}));
+var pdsi = ee.ImageCollection('IDAHO_EPSCOR/TERRACLIMATE')
+  .filterBounds(regions)
+  .filterDate(config.startDate, config.endDate)
+  .select('pdsi')
+  .map(function(image) {
+    // Convert stored integers to dimensionless PDSI BEFORE averaging.
+    return image.multiply(0.01).copyProperties(image, ['system:time_start']);
+  });
+
+pdsi.size().evaluate(function(count, error) {
+  if (error) {
+    print('Could not load TerraClimate. Check project access and try again.', error);
+    return;
+  }
+  if (count !== expectedMonths) {
+    print('Incomplete monthly coverage; no outputs created.',
+      {expected: expectedMonths, available: count});
+    return;
+  }
+
+  var period = config.startDate + '_to_' + config.endDate;
+  var mean = pdsi.mean();
+  Map.centerObject(regions, 7);
+  Map.addLayer(mean.clipToCollection(regions), {
+    min: -4, max: 4, palette: ['a6611a', 'f5f5f5', '018571']
+  }, 'Mean PDSI ' + period);
+  Map.addLayer(regions, {color: '333333'}, 'Approximate study boxes');
+  print(ui.Chart.image.seriesByRegion({
+    imageCollection: pdsi, regions: regions, reducer: ee.Reducer.mean(),
+    band: 'pdsi', scale: config.scale,
+    xProperty: 'system:time_start', seriesProperty: 'label'
+  }).setChartType('LineChart').setOptions({
+    title: 'Monthly mean PDSI in approximate study boxes',
+    hAxis: {title: 'Month'}, vAxis: {title: 'PDSI (dimensionless)'},
+    interpolateNulls: false
+  }));
+
+  if (!config.createExports) {
+    print('Set createExports to true to create Drive tasks. The end date is exclusive.');
+    return;
+  }
+  studyAreas.forEach(function(area) {
+    Export.image.toDrive({
+      image: mean,
+      description: 'PDSI_mean_' + area.label.replace(/ /g, '_') + '_' + period,
+      folder: config.exportFolder, region: ee.Geometry.Rectangle(area.bounds),
+      scale: config.scale, fileFormat: 'GeoTIFF', maxPixels: 1e9
+    });
+  });
+
+  // List.map can return collections; ImageCollection.map must return images.
+  var rows = ee.FeatureCollection(pdsi.toList(count).map(function(item) {
+    var image = ee.Image(item);
+    return regions.map(function(region) {
+      var value = image.reduceRegion({
+        reducer: ee.Reducer.mean(), geometry: region.geometry(),
+        scale: config.scale, maxPixels: 1e9
+      }).get('pdsi');
+      return ee.Feature(null, {
+        date: image.date().format('YYYY-MM'),
+        region: region.get('label'), pdsi_mean: value
+      });
+    });
+  })).flatten();
+  Export.table.toDrive({
+    collection: rows, description: 'PDSI_monthly_' + period,
+    folder: config.exportFolder, fileFormat: 'CSV',
+    selectors: ['date', 'region', 'pdsi_mean']
   });
 });
